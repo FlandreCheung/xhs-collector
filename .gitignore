@@ -4,3 +4,5 @@ playwright-report/
 test-results/
 data/
 .DS_Store
+.venv/
+__pycache__/

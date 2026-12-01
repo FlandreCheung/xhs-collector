@@ -10,6 +10,7 @@ const filterOptions = {
 const start = (page) => page.getByRole('button', { name: '开始采集' })
 const progress = (page) => page.getByRole('progressbar')
 const logs = (page) => page.getByRole('log', { name: '运行日志' })
+const history = (page) => page.getByRole('region', { name: '任务列表' })
 const json = (page) => page.locator('pre[aria-label="任务参数 JSON"]')
 
 function filterGroup(page, groupName) {
@@ -36,7 +37,7 @@ test.beforeEach(async ({ page }) => {
   await page.goto('/')
 })
 
-test('开发服务器可打开首页并显示模拟模式、未登录和任务列表', async ({ page }) => {
+test('FastAPI 托管首页，显示图标、模拟模式、未登录和任务列表', async ({ page }) => {
   await expect(page).toHaveTitle('小红书笔记采集工具')
   const brandIcon = page.locator('.brand-icon')
   await expect(brandIcon).toBeVisible()
@@ -44,7 +45,7 @@ test('开发服务器可打开首页并显示模拟模式、未登录和任务�
   await expect(page.getByRole('heading', { name: '笔记采集', exact: true })).toBeVisible()
   await expect(page.getByText('模拟模式')).toBeVisible()
   await expect(page.getByRole('region', { name: '小红书登录状态' })).toContainText('未登录')
-  await expect(page.getByRole('region', { name: '任务列表' })).toContainText('暂无任务记录')
+  await expect(history(page).getByRole('heading')).toHaveText('任务列表')
 })
 
 test('五类筛选共 19 个选项，逐项可单选且默认值正确', async ({ page }) => {
@@ -62,9 +63,12 @@ test('五类筛选共 19 个选项，逐项可单选且默认值正确', async (
 })
 
 test('阻止关键词为空或仅有空格、篇数越界或非整数以及概率越界', async ({ page }) => {
+  let posts = 0
+  page.on('request', (request) => {
+    if (request.method() === 'POST') posts++
+  })
   await start(page).click()
   await expect(page.getByText('请输入关键词（不能只填空格）')).toBeVisible()
-  await expect(json(page)).toHaveCount(0)
   await page.getByLabel('关键词').fill('   ')
   await expect(page.getByText('请输入关键词（不能只填空格）')).toBeVisible()
   await page.getByLabel('关键词').fill('露营')
@@ -73,19 +77,24 @@ test('阻止关键词为空或仅有空格、篇数越界或非整数以及概�
     await page.getByLabel('采集篇数').fill(invalid)
     await start(page).click()
     await expect(page.getByText('请输入 1–100 之间的整数')).toBeVisible()
-    await expect(json(page)).toHaveCount(0)
   }
   await page.getByLabel('采集篇数').fill('100')
   await page.getByLabel('点赞概率').fill('101')
   await start(page).click()
   await expect(page.getByText('请输入 0–100 之间的百分数')).toBeVisible()
-  await expect(json(page)).toHaveCount(0)
-  await expect(page.getByRole('status')).toHaveText('等待开始')
+  expect(posts).toBe(0)
 })
 
-test('JSON 与提交时的表单参数一致，模拟进度和日志走到完成', async ({ page }) => {
+test('提交任务后列表有记录，保存参数一致，SSE 推送实时进度', async ({ page }) => {
   await fillExample(page)
+  const created = page.waitForResponse((response) => response.url().endsWith('/api/tasks') && response.request().method() === 'POST')
+  const connected = page.waitForResponse((response) => /\/api\/tasks\/\d+\/events$/.test(response.url()))
   await start(page).click()
+  const createdResponse = await created
+  expect(createdResponse.status()).toBe(201)
+  const createdTask = await createdResponse.json()
+  expect((await connected).headers()['content-type']).toContain('text/event-stream')
+  await expect(history(page).getByRole('button', { name: new RegExp(`露营 #${createdTask.id} `) })).toBeVisible()
   await expect(start(page)).toBeDisabled()
   await expect(json(page)).toBeVisible()
   expect(JSON.parse(await json(page).innerText())).toEqual({
@@ -98,6 +107,7 @@ test('JSON 与提交时的表单参数一致，模拟进度和日志走到完成
     collect_prob: 0.125,
   })
   await expect(logs(page)).toContainText('目标 20 篇')
+  await expect(progress(page)).toHaveAttribute('aria-valuenow', '15')
   await expect(logs(page)).toContainText('模拟搜索已完成')
   await page.getByLabel('关键词').fill('城市徒步')
   await expect(json(page)).toContainText('露营')
@@ -105,22 +115,44 @@ test('JSON 与提交时的表单参数一致，模拟进度和日志走到完成
   await expect(page.getByRole('status')).toHaveText('模拟完成')
   await expect(logs(page)).toContainText('模拟采集完成。')
   await expect(start(page)).toBeEnabled()
+  await page.reload()
+  await expect(history(page)).toContainText(`露营 #${createdTask.id}`)
+  await expect(json(page)).toContainText('露营')
+  await expect(progress(page)).toHaveAttribute('aria-valuenow', '100')
 })
 
-test('取消后进度和日志停止，可重新开始', async ({ page }) => {
-  await page.clock.install()
-  await page.getByLabel('关键词').fill('露营')
+test('取消后任务在后端停止，刷新后保留取消记录', async ({ page, request }) => {
+  await page.getByLabel('关键词').fill('取消测试')
   await start(page).click()
-  await page.clock.runFor(900)
   await expect(progress(page)).toHaveAttribute('aria-valuenow', '15')
+  const cancelled = page.waitForResponse((response) => /\/api\/tasks\/\d+\/cancel$/.test(response.url()))
   await page.getByRole('button', { name: '取消采集' }).click()
+  const task = await (await cancelled).json()
+  expect(task.status).toBe('cancelled')
   await expect(page.getByRole('status')).toHaveText('已取消')
   await expect(logs(page)).toContainText('已取消模拟采集。')
-  await page.clock.fastForward(10000)
-  await expect(progress(page)).toHaveAttribute('aria-valuenow', '15')
-  await expect(logs(page)).not.toContainText('模拟采集完成。')
+  await page.reload()
+  await expect(page.getByRole('status')).toHaveText('已取消')
+  const persisted = await (await request.get(`/api/tasks/${task.id}`)).json()
+  expect(persisted).toEqual(task)
+  await expect(start(page)).toBeEnabled()
+})
+
+test('被后端拒绝的参数在页面显示中文错误，任务不会入库', async ({ page, request }) => {
+  const before = await (await request.get('/api/tasks')).json()
+  await page.route('**/api/tasks', async (route) => {
+    if (route.request().method() !== 'POST') return route.continue()
+    // Bypass the browser check to exercise the actual backend rejection.
+    const body = { ...route.request().postDataJSON(), target_count: 101 }
+    await route.continue({ postData: JSON.stringify(body) })
+  })
+  await page.getByLabel('关键词').fill('无效任务')
+  const rejected = page.waitForResponse((response) => response.url().endsWith('/api/tasks') && response.status() === 422)
   await start(page).click()
-  await expect(page.getByRole('status')).toHaveText('模拟运行中')
+  await rejected
+  await expect(page.getByRole('alert')).toHaveText('采集篇数必须是 1–100 之间的整数。')
+  const after = await (await request.get('/api/tasks')).json()
+  expect(after.map(({ id }) => id)).toEqual(before.map(({ id }) => id))
 })
 
 test('刷新后保留关键词、篇数、五类筛选和概率', async ({ page }) => {
@@ -140,7 +172,7 @@ test('320px 窄屏可提交，选项和 JSON 不产生横向溢出', async ({ pa
   await fillExample(page)
   await page.getByLabel('关键词').fill('营'.repeat(100))
   await start(page).click()
-  await expect(json(page)).toBeVisible()
+  await expect(json(page)).toContainText('营'.repeat(100))
   const layout = await page.evaluate(() => ({
     viewport: document.documentElement.clientWidth,
     content: document.documentElement.scrollWidth,

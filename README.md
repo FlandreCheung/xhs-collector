@@ -1,27 +1,36 @@
 # 小红书笔记采集工具
 
-## Step 1 · 前端模拟页面
+## Step 2 · 本机启动
 
-页面可以配置采集条件、预览任务 JSON、观察模拟进度和取消任务。表单保存在当前浏览器中，登录卡片固定显示「未登录」。
-
-在项目根目录运行以下命令。使用 Node.js 22.12+（22 系列）或 Node.js 20.19+（20 系列）。
+需要 Python 3.11+ 与 Node.js 20.19+（20 系列）或 22.12+。在项目根目录运行：
 
 ```sh
-cd frontend
-npm install
-npm run dev
+./start.sh
 ```
 
-在浏览器打开终端显示的地址，默认 `http://localhost:5173`。
+Windows 可在项目根目录运行 `start.bat`。首次启动会安装 Python 和前端依赖。启动脚本构建前端，由 FastAPI 在 `http://127.0.0.1:8000/` 托管网页和接口。端口被占用时可运行 `./start.sh --port 8001`（Windows 为 `start.bat --port 8001`）。
 
-可以用「露营」、20 篇、最多点赞、图文、一周内试跑一次。页面中的概率以百分数填写，预览 JSON 中以 0 到 1 的小数表示。
+页面上的采集任务由后端模拟运行，进度和日志通过 SSE 推送。账号状态显示「未登录」。SQLite 文件位于 `data/app.db`，重启后可在任务列表里点开之前的任务。重启时，已在运行的模拟任务记录为失败并保留进度，排队中的任务会继续排队。
 
-### 构建和浏览器自验
+### 手动验收
 
-以下命令在 `frontend` 目录执行。已安装 Google Chrome 时可通过 `XHS_TEST_BROWSER=chrome npm test` 使用现有浏览器（PowerShell 可先运行 `$env:XHS_TEST_BROWSER='chrome'`）。
+1. 填写「露营」、20 篇，选「最多点赞 / 图文 / 一周内」，点击「开始采集」。核对任务列表和参数 JSON。
+2. 观察日志和进度条，进度约 4 秒到 100%。再提交一个任务并点击「取消采集」，检查进度停止。
+3. 尝试留空关键词或填写 101 篇，确认页面拦截。后端也会独立校验请求，返回 HTTP 422。
+4. 用 Ctrl+C 停止服务，再次运行启动脚本。确认先前的任务、参数、进度和日志仍可查看。
+
+健康检查位于 `/api/health`，交互式接口文档位于 `/docs`。
+
+### 自动验收
+
+启动脚本完成依赖安装和构建后，在另一个终端的项目根目录执行以下命令。测试服务会使用独立的临时 SQLite 文件。
 
 ```sh
-npm run build
-npx playwright install chromium
-npm test
+.venv/bin/python -m unittest discover -s backend/tests -v
+npm --prefix frontend exec -- playwright install chromium
+npm --prefix frontend test
 ```
+
+已安装 Google Chrome 时可直接运行 `XHS_TEST_BROWSER=chrome npm --prefix frontend test`。在 Windows 使用 `.venv\Scripts\python.exe`，PowerShell 中用 `$env:XHS_TEST_BROWSER='chrome'` 选择 Chrome。
+
+开发前端时，可先用启动脚本运行后端，再在另一个终端执行 `npm --prefix frontend run dev`。Vite 会把 `/api` 请求代理到默认的后端端口 `8000`。

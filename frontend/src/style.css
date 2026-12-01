@@ -116,3 +116,21 @@ h1 { margin-bottom: 5px; font-size: 32px; line-height: 1.2; }
 @media (prefers-reduced-motion: reduce) {
   .el-progress-bar__inner { transition: none; }
 }
+
+.request-error { margin-block: 8px; }
+.history p.error { color: var(--accent); }
+.history-list { display: grid; gap: 7px; list-style: none; margin: 0; padding: 13px 20px; }
+.history-task { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 8px 14px; width: 100%; text-align: left; padding: 9px 12px; border: 1px solid var(--border); border-radius: 8px; background: #fff; color: var(--ink); cursor: pointer; }
+.history-task:hover { background: #faf9f7; }
+.history-task[aria-pressed='true'] { border-color: #e8aeb7; background: #fffafa; }
+.history-task:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.task-name { font-weight: 650; overflow-wrap: anywhere; }
+.task-name small, .task-count { color: var(--muted); font-weight: 400; }
+.status[data-status='failed'] { background: var(--accent-soft); color: var(--accent); }
+
+@media (max-width: 540px) {
+  .history-list { padding-inline: 13px; }
+  .history-task { grid-template-columns: minmax(0, 1fr) auto; }
+  .history-task .task-name { grid-column: 1 / -1; }
+  .history-task .status { justify-self: start; }
+}
