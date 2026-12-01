@@ -38,7 +38,11 @@ button, input { font: inherit; }
 .page-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 24px; }
 h1 { margin-bottom: 5px; font-size: 32px; line-height: 1.2; }
 .page-heading p, .history p { color: var(--muted); }
-.account { display: flex; align-items: center; gap: 11px; min-width: 156px; padding: 10px 14px; border: 1px solid var(--border); border-radius: 12px; background: white; }
+.account { width: min(100%, 294px); padding: 10px 14px; border: 1px solid var(--border); border-radius: 12px; background: white; }
+.account-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.account-summary { flex: 1; white-space: nowrap; }
+.account-actions { display: flex; gap: 6px; margin-left: auto; }
+.account-actions .el-button + .el-button { margin-left: 0; }
 .account-icon { width: 34px; height: 34px; position: relative; flex: none; border-radius: 50%; background: #f1efed; color: #746b66; }
 .account-icon::before, .account-icon::after { content: ''; position: absolute; left: 50%; transform: translateX(-50%); border: 1.4px solid currentColor; }
 .account-icon::before { width: 8px; height: 8px; top: 8px; border-radius: 50%; }
@@ -134,3 +138,8 @@ h1 { margin-bottom: 5px; font-size: 32px; line-height: 1.2; }
   .history-task .task-name { grid-column: 1 / -1; }
   .history-task .status { justify-self: start; }
 }
+
+.account-state[data-auth-status="logging_in"] { color: var(--accent); }
+.account-state[data-auth-status="logged_in"] { color: #216047; }
+.account p.account-message { margin-top: 7px; font-size: 12px; }
+.account p.account-message.error { color: var(--accent); }

@@ -1,6 +1,7 @@
 <script setup>
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { ElButton, ElProgress, ElRadioButton, ElRadioGroup } from 'element-plus'
+import AccountCard from './AccountCard.vue'
 import xiaohongshuIcon from './assets/xiaohongshu-app-icon.webp'
 import { filterGroups, loadForm, saveForm, targetLimit, taskPayload, validateForm } from './task-form'
 import * as api from './tasks-api'
@@ -135,10 +136,7 @@ async function cancelTask() {
         <h1>笔记采集</h1>
         <p>设置搜索条件，提交模拟任务并查看实时进度。</p>
       </div>
-      <section class="account" aria-label="小红书登录状态">
-        <span class="account-icon" aria-hidden="true"></span>
-        <div><strong>小红书账号</strong><div class="account-state"><span class="dot"></span> 未登录</div></div>
-      </section>
+      <AccountCard />
     </div>
 
     <div class="dashboard">
