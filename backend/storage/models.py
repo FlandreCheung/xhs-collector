@@ -32,12 +32,15 @@ class Filters(BaseModel):
     distance: Literal["all", "same_city", "nearby"] = "all"
 
 
-class TaskCreate(BaseModel):
+class CandidateSearchCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     keyword: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, strict=True)]
-    filters: Filters = RequestField(default_factory=Filters)
     target_count: int = RequestField(strict=True, ge=1, le=100)
+
+
+class TaskCreate(CandidateSearchCreate):
+    filters: Filters = RequestField(default_factory=Filters)
     like_prob: float = RequestField(default=0.05, strict=True, ge=0, le=1, allow_inf_nan=False)
     collect_prob: float = RequestField(default=0.05, strict=True, ge=0, le=1, allow_inf_nan=False)
 
@@ -52,6 +55,8 @@ class TaskRead(TaskCreate):
 
     id: int
     status: TaskStatus
+    mode: Literal["simulation", "candidate_search"]
+    candidate_count: int
     progress: int
     success_count: int
     failed_count: int
@@ -71,6 +76,8 @@ class Task(SQLModel, table=True):
     like_prob: float
     collect_prob: float
     status: str = Field(default=TaskStatus.QUEUED, index=True)
+    mode: str = "simulation"
+    candidate_count: int = 0
     progress: int = 0
     success_count: int = 0
     failed_count: int = 0
@@ -86,3 +93,15 @@ class Task(SQLModel, table=True):
         self.status = status
         self.finished_at = utc_now().isoformat()
         self.append_log(message)
+
+
+class Candidate(SQLModel, table=True):
+    __tablename__ = "candidates"
+
+    task_id: int = Field(foreign_key="tasks.id", primary_key=True)
+    note_id: str = Field(primary_key=True)
+    title: str
+    type: str
+    url: str
+    position: int
+    status: str = "pending"

@@ -1,6 +1,6 @@
 import asyncio
 import logging
-from contextlib import suppress
+from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 from time import monotonic
 from typing import Literal
@@ -9,6 +9,7 @@ from playwright.async_api import Error as PlaywrightError, TimeoutError as Playw
 from pydantic import BaseModel
 
 from .browser import HOME_URL, ChromeSession, PageSession
+from .search import SearchError
 
 logger = logging.getLogger(__name__)
 
@@ -117,6 +118,26 @@ class AuthManager:
                 await self._close_browser()
                 if self.state.status == "logging_in":
                     self.state = AuthState(status="logged_out", message="登录窗口已关闭。")
+
+    @asynccontextmanager
+    async def search_page(self):
+        if self.state.status == "logged_in" and not self.browser.window_open:
+            try:
+                await self.open_window()
+            except LoginRequired as error:
+                raise SearchError("请先登录小红书。") from error
+        deadline = monotonic() + 30
+        while self.state.status == "logging_in" and monotonic() < deadline:
+            await asyncio.sleep(0.25)
+        async with self._commands:
+            if self.state.status != "logged_in" or not self.browser.window_open:
+                raise SearchError("未能确认小红书登录，请打开 Chrome 检查登录状态。")
+            page = await self.browser.context.new_page()
+            try:
+                yield page
+            finally:
+                with suppress(PlaywrightError):
+                    await page.close()
 
     async def logout(self) -> AuthState:
         async with self._commands:

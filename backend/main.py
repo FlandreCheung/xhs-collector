@@ -34,7 +34,7 @@ def create_app(db_path: Path | None = None, stage_delay: float = 0.8, auth: Auth
         worker = None
         try:
             recover_queue(engine, queue)
-            worker = asyncio.create_task(run_worker(engine, queue, stage_delay))
+            worker = asyncio.create_task(run_worker(engine, queue, stage_delay, auth))
             auth.restore()
             yield
         finally:

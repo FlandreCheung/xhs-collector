@@ -7,8 +7,16 @@ import { filterGroups, loadForm, saveForm, targetLimit, taskPayload, validateFor
 import * as api from './tasks-api'
 
 const form = reactive(loadForm())
-const submitted = ref(false)
-const errors = computed(() => submitted.value ? validateForm(form) : {})
+const submitted = ref(null)
+const errors = computed(() => {
+  if (!submitted.value) return {}
+  const validation = validateForm(form)
+  if (submitted.value === 'candidate_search') {
+    delete validation.like_percent
+    delete validation.collect_percent
+  }
+  return validation
+})
 const tasks = reactive(new Map())
 const sortedTasks = computed(() => [...tasks.values()].sort((a, b) => b.id - a.id))
 const streams = new Map()
@@ -17,15 +25,19 @@ const selectedId = ref(null)
 const selectedTask = computed(() => tasks.get(selectedId.value))
 const payload = computed(() => {
   if (!selectedTask.value) return null
-  const { keyword, filters, target_count, like_prob, collect_prob } = selectedTask.value
+  const { keyword, filters, target_count, like_prob, collect_prob, mode } = selectedTask.value
+  if (mode === 'candidate_search') return { keyword, target_count }
   return { keyword, filters, target_count, like_prob, collect_prob }
 })
 const statusLabels = { idle: '等待开始', queued: '排队中', running: '模拟运行中', completed: '模拟完成', failed: '模拟失败', cancelled: '已取消' }
+const candidateLabels = { running: '搜索中', completed: '搜索完成', failed: '搜索失败' }
+const taskStatusLabel = (task) => (task?.mode === 'candidate_search' && candidateLabels[task.status])
+  || statusLabels[task?.status ?? 'idle']
 const status = computed(() => selectedTask.value?.status ?? 'idle')
 const progress = computed(() => selectedTask.value?.progress ?? 0)
 const logs = computed(() => selectedTask.value?.logs ?? [])
 const active = (task) => task && ['queued', 'running'].includes(task.status)
-const submitting = ref(false)
+const submitting = ref(null)
 const cancelling = ref(false)
 const loadingHistory = ref(true)
 const historyError = ref('')
@@ -83,24 +95,26 @@ function selectTask(id) {
   cancelError.value = ''
 }
 
-async function startTask() {
+async function startTask(mode = 'candidate_search') {
   if (submitting.value || active(selectedTask.value)) return
   submitError.value = ''
-  submitted.value = true
+  submitted.value = mode
   const firstError = Object.keys(errors.value)[0]
   if (firstError) {
     document.getElementById(firstError)?.focus()
     return
   }
-  submitting.value = true
+  submitting.value = mode
   try {
-    const task = await api.createTask(taskPayload(form))
+    const task = mode === 'candidate_search'
+      ? await api.searchCandidates({ keyword: form.keyword.trim(), target_count: form.target_count })
+      : await api.createTask(taskPayload(form))
     storeTask(task)
     selectTask(task.id)
   } catch (error) {
     submitError.value = error.message
   } finally {
-    submitting.value = false
+    submitting.value = null
   }
 }
 
@@ -126,7 +140,7 @@ async function cancelTask() {
         <img class="brand-icon" :src="xiaohongshuIcon" width="30" height="30" alt="" />
         小红书笔记采集工具
       </span>
-      <span class="mode"><span class="dot"></span> 模拟模式</span>
+      <span class="mode"><span class="dot"></span> 候选搜索</span>
     </div>
   </header>
 
@@ -134,7 +148,7 @@ async function cancelTask() {
     <div class="page-heading">
       <div>
         <h1>笔记采集</h1>
-        <p>设置搜索条件，提交模拟任务并查看实时进度。</p>
+        <p>按关键词搜索候选笔记，查看实际找到的数量。</p>
       </div>
       <AccountCard />
     </div>
@@ -142,7 +156,7 @@ async function cancelTask() {
     <div class="dashboard">
       <section class="card task-card" aria-labelledby="task-title">
         <div class="card-heading"><h2 id="task-title">新建任务</h2></div>
-        <form class="task-form" novalidate @submit.prevent="startTask">
+        <form class="task-form" novalidate @submit.prevent="startTask()">
           <div class="input-grid">
             <div class="field">
               <label for="keyword">关键词 <span class="required" aria-hidden="true">*</span></label>
@@ -187,8 +201,12 @@ async function cancelTask() {
           </div>
 
           <div class="actions">
-            <ElButton type="primary" native-type="submit" :loading="submitting" :disabled="active(selectedTask)">开始采集</ElButton>
+            <ElButton type="primary" native-type="submit" :loading="submitting === 'candidate_search'"
+              :disabled="Boolean(submitting) || active(selectedTask)">搜索候选</ElButton>
+            <ElButton :loading="submitting === 'simulation'" :disabled="Boolean(submitting) || active(selectedTask)"
+              @click="startTask('simulation')">开始采集</ElButton>
           </div>
+          <p class="field-hint request-error">「搜索候选」使用关键词和篇数。「开始采集」运行模拟任务。</p>
           <p v-if="submitError" class="error request-error" role="alert">{{ submitError }}</p>
         </form>
       </section>
@@ -197,9 +215,10 @@ async function cancelTask() {
         <section class="card progress-card" aria-labelledby="progress-title">
           <div class="card-heading">
             <h2 id="progress-title">运行进度</h2>
-            <span class="status" :data-status="status" role="status"><span class="dot"></span>{{ statusLabels[status] }}</span>
+            <span class="status" :data-status="status" role="status"><span class="dot"></span>{{ taskStatusLabel(selectedTask) }}</span>
           </div>
           <div class="run-content">
+            <p v-if="selectedTask?.mode === 'candidate_search'" class="candidate-count">候选笔记 {{ selectedTask.candidate_count }} / {{ selectedTask.target_count }} 条</p>
             <div class="progress-caption"><span>任务进度</span><strong>{{ progress }}%</strong></div>
             <ElProgress :percentage="progress" :show-text="false" :stroke-width="7" aria-label="任务进度" />
             <div class="log-heading">
@@ -236,8 +255,9 @@ async function cancelTask() {
         <li v-for="task in sortedTasks" :key="task.id">
           <button type="button" class="history-task" :aria-pressed="task.id === selectedId" @click="selectTask(task.id)">
             <span class="task-name">{{ task.keyword }} <small>#{{ task.id }}</small></span>
-            <span class="task-count">{{ task.target_count }} 篇 · {{ task.progress }}%</span>
-            <span class="status" :data-status="task.status"><span class="dot"></span>{{ statusLabels[task.status] }}</span>
+            <span v-if="task.mode === 'candidate_search'" class="task-count">候选 {{ task.candidate_count }} / {{ task.target_count }} 条</span>
+            <span v-else class="task-count">{{ task.target_count }} 篇 · {{ task.progress }}%</span>
+            <span class="status" :data-status="task.status"><span class="dot"></span>{{ taskStatusLabel(task) }}</span>
           </button>
         </li>
       </ul>

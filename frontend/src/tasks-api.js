@@ -20,15 +20,17 @@ async function request(path, options) {
     const message = [...new Set(fields)].join('。') || '请检查任务参数后重试'
     throw new Error(`${message}。`)
   }
-  if (response.status === 404 && typeof data?.detail === 'string') throw new Error(data.detail)
+  if ([404, 409].includes(response.status) && typeof data?.detail === 'string') throw new Error(data.detail)
   throw new Error('本机服务未能完成请求，请稍后重试。')
 }
 
 export const listTasks = () => request('')
-export const createTask = (body) => request('', {
+const create = (path, body) => request(path, {
   method: 'POST',
   headers: { 'Content-Type': 'application/json' },
   body: JSON.stringify(body),
 })
+export const createTask = (body) => create('', body)
+export const searchCandidates = (body) => create('/candidate-search', body)
 export const cancelTask = (id) => request(`/${id}/cancel`, { method: 'POST' })
 export const taskEvents = (id) => new EventSource(`/api/tasks/${id}/events`)

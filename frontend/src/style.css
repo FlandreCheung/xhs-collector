@@ -143,3 +143,7 @@ h1 { margin-bottom: 5px; font-size: 32px; line-height: 1.2; }
 .account-state[data-auth-status="logged_in"] { color: #216047; }
 .account p.account-message { margin-top: 7px; font-size: 12px; }
 .account p.account-message.error { color: var(--accent); }
+
+.actions { flex-wrap: wrap; gap: 8px; }
+.actions .el-button + .el-button { margin-left: 0; }
+.candidate-count { font-weight: 650; margin-bottom: 8px; }

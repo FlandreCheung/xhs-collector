@@ -37,13 +37,13 @@ test.beforeEach(async ({ page }) => {
   await page.goto('/')
 })
 
-test('FastAPI 托管首页，显示图标、模拟模式、未登录和任务列表', async ({ page }) => {
+test('FastAPI 托管首页，显示图标、候选搜索入口、未登录和任务列表', async ({ page }) => {
   await expect(page).toHaveTitle('小红书笔记采集工具')
   const brandIcon = page.locator('.brand-icon')
   await expect(brandIcon).toBeVisible()
   await expect(brandIcon).toHaveJSProperty('naturalWidth', 200)
   await expect(page.getByRole('heading', { name: '笔记采集', exact: true })).toBeVisible()
-  await expect(page.getByText('模拟模式')).toBeVisible()
+  await expect(page.getByRole('button', { name: '搜索候选', exact: true })).toBeVisible()
   await expect(page.getByRole('region', { name: '小红书登录状态' })).toContainText('未登录')
   await expect(history(page).getByRole('heading')).toHaveText('任务列表')
 })
@@ -181,4 +181,10 @@ test('320px 窄屏可提交，选项和 JSON 不产生横向溢出', async ({ pa
   }))
   expect(layout.content).toBeLessThanOrEqual(layout.viewport)
   expect(layout.jsonContent).toBeLessThanOrEqual(layout.jsonWidth)
+})
+
+test('候选搜索未登录时给出提示，不创建任务', async ({ page }) => {
+  await page.getByLabel('关键词').fill('露营')
+  await page.getByRole('button', { name: '搜索候选', exact: true }).click()
+  await expect(page.getByRole('alert')).toHaveText('请先登录小红书，再搜索候选。')
 })
