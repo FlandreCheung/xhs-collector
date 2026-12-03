@@ -5,8 +5,10 @@ import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 from backend.core.auth import AuthManager, LoginRequired
+from backend.core.search import SearchError
 
 
 class LoginFixture(BaseHTTPRequestHandler):
@@ -102,6 +104,33 @@ class ChromeAuthTest(unittest.IsolatedAsyncioTestCase):
         await self.wait_for(auth, "logged_out", seconds=16)
         self.assertIn("登录已失效", auth.state.message)
         self.assertFalse(auth.marker.exists())
+
+    async def test_distance_search_grants_and_clears_site_geolocation(self):
+        auth = self.manager()
+        with patch.dict(os.environ, {"XHS_LATITUDE": "", "XHS_LONGITUDE": ""}):
+            with self.assertRaisesRegex(SearchError, r"同城.*XHS_LATITUDE"):
+                async with auth.search_page(distance="same_city"):
+                    self.fail("Missing geolocation must prevent distance search")
+        with patch.dict(os.environ, {"XHS_LATITUDE": "91", "XHS_LONGITUDE": "121.4737"}):
+            with self.assertRaisesRegex(SearchError, r"附近.*坐标无效"):
+                async with auth.search_page(distance="nearby"):
+                    self.fail("Invalid geolocation must prevent distance search")
+
+        await auth.login()
+        await self.complete_login(auth)
+        permission = "navigator.permissions.query({name:'geolocation'}).then(p => p.state)"
+        previous_permission = await auth.browser.page.evaluate(permission)
+        with patch.dict(os.environ, {"XHS_LATITUDE": "31.2304", "XHS_LONGITUDE": "121.4737"}):
+            async with auth.search_page(distance="nearby") as page:
+                await page.goto(self.home)
+                self.assertEqual(await page.evaluate(permission), "granted")
+                coords = await page.evaluate("""() => new Promise((resolve, reject) => {
+                  navigator.geolocation.getCurrentPosition(({coords}) => {
+                    resolve([coords.latitude, coords.longitude]);
+                  }, error => reject(new Error(error.message)), {timeout: 3000});
+                })""")
+                self.assertEqual(coords, [31.2304, 121.4737])
+        self.assertEqual(await auth.browser.page.evaluate(permission), previous_permission)
 
     async def login_prompt(self, auth):
         for _ in range(100):

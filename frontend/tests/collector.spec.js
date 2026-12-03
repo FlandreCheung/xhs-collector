@@ -188,3 +188,27 @@ test('候选搜索未登录时给出提示，不创建任务', async ({ page }) 
   await page.getByRole('button', { name: '搜索候选', exact: true }).click()
   await expect(page.getByRole('alert')).toHaveText('请先登录小红书，再搜索候选。')
 })
+
+test('候选搜索提交五类筛选并更新参数 JSON 与任务日志', async ({ page }) => {
+  const params = {
+    keyword: '露营', target_count: 20,
+    filters: { sort: 'most_liked', note_type: 'image_text', time_range: 'week', scope: 'unviewed', distance: 'same_city' },
+  }
+  const completed = {
+    ...params, id: 321, mode: 'candidate_search', status: 'completed', progress: 100, candidate_count: 3,
+    created_at: '2026-12-02T08:00:00Z',
+    logs: [{ timestamp: '2026-12-02T08:00:01Z', message: '搜索筛选已确认' }],
+  }
+  await page.route('**/api/tasks/candidate-search', async (route) => {
+    expect(route.request().postDataJSON()).toEqual(params)
+    await route.fulfill({ status: 201, json: { ...completed, status: 'queued', progress: 0, candidate_count: 0, logs: [] } })
+  })
+  await page.route('**/api/tasks/321/events', (route) => route.fulfill({
+    contentType: 'text/event-stream', body: `event: task\ndata: ${JSON.stringify(completed)}\n\n`,
+  }))
+  await fillExample(page)
+  await page.getByRole('button', { name: '搜索候选', exact: true }).click()
+  await expect(logs(page)).toContainText('搜索筛选已确认')
+  await expect(progress(page)).toHaveAttribute('aria-valuenow', '100')
+  expect(JSON.parse(await json(page).textContent())).toEqual(params)
+})

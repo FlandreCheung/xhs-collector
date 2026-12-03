@@ -8,8 +8,8 @@ from typing import Literal
 from playwright.async_api import Error as PlaywrightError, TimeoutError as PlaywrightTimeout
 from pydantic import BaseModel
 
-from .browser import HOME_URL, ChromeSession, PageSession
-from .search import SearchError
+from .browser import HOME_URL, ChromeSession, PageSession, configured_geolocation
+from .search import FILTER_GROUPS, SearchError
 
 logger = logging.getLogger(__name__)
 
@@ -120,7 +120,14 @@ class AuthManager:
                     self.state = AuthState(status="logged_out", message="登录窗口已关闭。")
 
     @asynccontextmanager
-    async def search_page(self):
+    async def search_page(self, *, distance: str = "all"):
+        location = None
+        if distance != "all":
+            label = FILTER_GROUPS["distance"][1][distance]
+            try:
+                location = configured_geolocation()
+            except ValueError as error:
+                raise SearchError(f"位置距离「{label}」不可用。{error}") from error
         if self.state.status == "logged_in" and not self.browser.window_open:
             try:
                 await self.open_window()
@@ -132,12 +139,24 @@ class AuthManager:
         async with self._commands:
             if self.state.status != "logged_in" or not self.browser.window_open:
                 raise SearchError("未能确认小红书登录，请打开 Chrome 检查登录状态。")
-            page = await self.browser.context.new_page()
+            context = self.browser.context
+            page = await context.new_page()
             try:
+                if location is not None:
+                    try:
+                        await context.set_geolocation(location)
+                        await context.grant_permissions(["geolocation"], origin=self.browser.origin)
+                    except PlaywrightError as error:
+                        raise SearchError(f"位置距离「{label}」无法设置 Chrome 定位权限。") from error
                 yield page
             finally:
                 with suppress(PlaywrightError):
                     await page.close()
+                if location is not None:
+                    with suppress(PlaywrightError):
+                        await context.clear_permissions()
+                    with suppress(PlaywrightError):
+                        await context.set_geolocation(None)
 
     async def logout(self) -> AuthState:
         async with self._commands:

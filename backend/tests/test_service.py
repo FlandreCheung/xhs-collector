@@ -98,6 +98,15 @@ class ServiceTest(unittest.TestCase):
             self.assertEqual(self.json_request("/api/tasks"), (200, []))
             self.assertEqual(self.json_request("/api/tasks/999/events")[0], 404)
 
+            path = "/api/tasks/candidate-search"
+            params = {"keyword": "露营", "target_count": 6}
+            code, payload = self.json_request(path, {**params, "filters": {"distance": "unknown"}})
+            self.assertEqual(code, 422)
+            self.assertEqual(payload["detail"][0]["loc"], ["body", "filters", "distance"])
+            code, payload = self.json_request(path, {**params, "filters": {"distance": "nearby"}})
+            self.assertEqual(code, 409)
+            self.assertIn("请先登录", payload["detail"])
+
     def test_interrupted_run_and_queued_task_on_restart(self):
         with self.server() as process:
             _, active = self.create("运行中")

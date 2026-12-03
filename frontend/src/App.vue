@@ -26,7 +26,7 @@ const selectedTask = computed(() => tasks.get(selectedId.value))
 const payload = computed(() => {
   if (!selectedTask.value) return null
   const { keyword, filters, target_count, like_prob, collect_prob, mode } = selectedTask.value
-  if (mode === 'candidate_search') return { keyword, target_count }
+  if (mode === 'candidate_search') return { keyword, filters, target_count }
   return { keyword, filters, target_count, like_prob, collect_prob }
 })
 const statusLabels = { idle: '等待开始', queued: '排队中', running: '模拟运行中', completed: '模拟完成', failed: '模拟失败', cancelled: '已取消' }
@@ -107,7 +107,7 @@ async function startTask(mode = 'candidate_search') {
   submitting.value = mode
   try {
     const task = mode === 'candidate_search'
-      ? await api.searchCandidates({ keyword: form.keyword.trim(), target_count: form.target_count })
+      ? await api.searchCandidates({ keyword: form.keyword.trim(), filters: { ...form.filters }, target_count: form.target_count })
       : await api.createTask(taskPayload(form))
     storeTask(task)
     selectTask(task.id)
@@ -206,7 +206,7 @@ async function cancelTask() {
             <ElButton :loading="submitting === 'simulation'" :disabled="Boolean(submitting) || active(selectedTask)"
               @click="startTask('simulation')">开始采集</ElButton>
           </div>
-          <p class="field-hint request-error">「搜索候选」使用关键词和篇数。「开始采集」运行模拟任务。</p>
+          <p class="field-hint request-error">「搜索候选」会应用上方筛选条件。「开始采集」运行模拟任务。</p>
           <p v-if="submitError" class="error request-error" role="alert">{{ submitError }}</p>
         </form>
       </section>

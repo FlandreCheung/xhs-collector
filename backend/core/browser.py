@@ -1,3 +1,4 @@
+import os
 import re
 from enum import StrEnum
 from pathlib import Path
@@ -8,6 +9,20 @@ from playwright.async_api import BrowserContext, Page, Playwright, async_playwri
 HOME_URL = "https://www.xiaohongshu.com/explore"
 LOGIN_PROMPT = re.compile(r"手机号登录|登录后查看|扫码登录")
 PROFILE_LABEL = re.compile(r"^(我|我的)$")
+
+
+def configured_geolocation() -> dict[str, float]:
+    latitude = os.getenv("XHS_LATITUDE", "")
+    longitude = os.getenv("XHS_LONGITUDE", "")
+    if not latitude or not longitude:
+        raise ValueError("请设置 XHS_LATITUDE（纬度）和 XHS_LONGITUDE（经度），重启服务后再试。")
+    try:
+        lat, lon = float(latitude), float(longitude)
+        if -90 <= lat <= 90 and -180 <= lon <= 180:
+            return {"latitude": lat, "longitude": lon}
+    except ValueError:
+        pass
+    raise ValueError("定位坐标无效，纬度须在 −90 至 90，经度须在 −180 至 180。")
 
 
 class PageSession(StrEnum):

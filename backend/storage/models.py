@@ -37,10 +37,10 @@ class CandidateSearchCreate(BaseModel):
 
     keyword: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, strict=True)]
     target_count: int = RequestField(strict=True, ge=1, le=100)
+    filters: Filters = RequestField(default_factory=Filters)
 
 
 class TaskCreate(CandidateSearchCreate):
-    filters: Filters = RequestField(default_factory=Filters)
     like_prob: float = RequestField(default=0.05, strict=True, ge=0, le=1, allow_inf_nan=False)
     collect_prob: float = RequestField(default=0.05, strict=True, ge=0, le=1, allow_inf_nan=False)
 

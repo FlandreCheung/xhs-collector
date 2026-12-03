@@ -4,7 +4,7 @@ from sqlmodel import Session
 
 from backend.core.auth import AuthManager
 from backend.core.search import NoteCard, SearchError, collect_candidates
-from backend.storage.models import Candidate, Task, TaskStatus
+from backend.storage.models import Candidate, Filters, Task, TaskStatus
 
 
 class SearchCancelled(Exception):
@@ -18,6 +18,7 @@ async def run_candidate_search(engine: Engine, task_id: int, auth: AuthManager) 
             return
         task.status = TaskStatus.RUNNING
         keyword, target_count = task.keyword, task.target_count
+        filters = Filters.model_validate(task.filters)
         task.append_log("正在搜索小红书候选笔记。")
         session.commit()
 
@@ -38,9 +39,19 @@ async def run_candidate_search(engine: Engine, task_id: int, auth: AuthManager) 
             task.append_log(f"已收集 {task.candidate_count} 条候选。")
             session.commit()
 
+    def log(message: str) -> None:
+        with Session(engine) as session:
+            task = session.get(Task, task_id)
+            if task is None or task.status != TaskStatus.RUNNING:
+                raise SearchCancelled
+            task.append_log(message)
+            session.commit()
+
     try:
-        async with auth.search_page() as page:
-            result = await collect_candidates(page, auth.browser.home_url, keyword, target_count, save_batch)
+        async with auth.search_page(distance=filters.distance) as page:
+            result = await collect_candidates(
+                page, auth.browser.home_url, keyword, target_count, save_batch, filters=filters, log=log,
+            )
         count = len(result.candidates)
         message = f"搜索完成，实际找到 {count} 条候选，目标 {target_count} 条。"
         if count < target_count and result.reason:
